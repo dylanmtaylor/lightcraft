@@ -414,29 +414,21 @@ mod tests {
     }
 
     /// Offers `release` and returns once its prompt is open. The updater reads the installed
-    /// files for an offer on a thread of its own. That thread sends its answer and then asks the
-    /// first context the updater was ticked with for a repaint, so the tick after that repaint
-    /// reads the answer and opens the prompt. `updater` must not have been ticked before, or the
-    /// repaint goes to another context. The test fails when the launcher manages this copy or
-    /// when the answered offer opens no prompt.
+    /// files for an offer on a thread of its own, which only answers; `tick` polls for the
+    /// answer, as each frame does. The test fails when the launcher manages this copy or when the
+    /// answered offer opens no prompt.
     #[cfg(not(target_arch = "wasm32"))]
     fn offer_and_wait(updater: &mut Updater, release: craft_update::Release) {
         let ctx = egui::Context::default();
-        let (answered, wait) = std::sync::mpsc::channel();
-        ctx.set_repaint_observer(move |info| {
-            if info.delay.is_zero() {
-                let _ = answered.send(());
-            }
-        });
-        // Keeps `ctx` for the offer's thread.
         updater.tick(&ctx);
         updater.offer(release);
         assert!(updater.managed().is_none(), "the launcher manages this copy, so it ignored the offer");
-        if !updater.prompt_open() {
-            wait.recv().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !updater.prompt_open() {
+            assert!(std::time::Instant::now() < deadline, "the answered offer opened no prompt");
+            std::thread::sleep(std::time::Duration::from_millis(5));
             updater.tick(&ctx);
         }
-        assert!(updater.prompt_open(), "the answered offer opened no prompt");
     }
 
     #[test]
